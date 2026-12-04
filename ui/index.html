@@ -62,6 +62,7 @@
   <nav class="tabs" role="tablist">
     <button class="tab-btn active" data-tab="eq" role="tab">Equalizzatore</button>
     <button class="tab-btn" data-tab="comp" role="tab">Compressione</button>
+    <button class="tab-btn" data-tab="fx" role="tab">Effetti</button>
   </nav>
 
   <section id="tab-eq" class="panel tab-panel eq">
@@ -70,6 +71,12 @@
     </div>
     <div id="bands" class="bands"></div>
     <div class="meter" title="Livello di picco in uscita"><div id="meter-bar"></div></div>
+  </section>
+
+  <section id="tab-fx" class="panel tab-panel fx" hidden>
+    <div id="fx-cards" class="fx-cards"></div>
+    <small class="hint">Gli effetti attivi si applicano in cascata dopo l'EQ, prima del compressore, nell'ordine indicato dalla priorità (1 = per primo).
+      Rotella del mouse sugli slider per regolare (Shift = passo ×5), doppio click per il valore predefinito.</small>
   </section>
 
   <section id="tab-comp" class="panel tab-panel comp" hidden>

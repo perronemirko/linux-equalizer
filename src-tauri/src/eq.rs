@@ -358,8 +358,8 @@ impl Equalizer {
         }
     }
 
-    /// Elabora un buffer interleaved in place.
-    pub fn process(&mut self, data: &mut [f32], shared: &SharedState) {
+    /// Preamp + EQ: prima parte della catena (gli effetti si inseriscono dopo).
+    pub fn process_bands(&mut self, data: &mut [f32], shared: &SharedState) {
         let gains = shared.gains();
         self.refresh(&gains);
 
@@ -375,12 +375,16 @@ impl Equalizer {
                     *s = x;
                 }
             }
-            let cs = shared.comp();
-            if cs.enabled {
-                self.comp.process(data, self.channels, self.fs, &cs, shared);
-            } else {
-                self.comp.gr_db = 0.0;
-            }
+        }
+    }
+
+    /// Compressore + volume master + clamp: ultima parte della catena.
+    pub fn process_tail(&mut self, data: &mut [f32], shared: &SharedState) {
+        let cs = shared.comp();
+        if !shared.bypass.load(Relaxed) && cs.enabled {
+            self.comp.process(data, self.channels, self.fs, &cs, shared);
+        } else {
+            self.comp.gr_db = 0.0;
         }
 
         // Volume master (sempre attivo, anche in bypass) e protezione dal clipping.

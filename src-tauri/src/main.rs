@@ -2,11 +2,13 @@
 
 mod audio;
 mod eq;
+mod fx;
 mod pulse_ctl;
 mod store;
 
 use audio::Engine;
 use eq::{CompSettings, SharedState, BANDS_HZ, MAX_DB, N_BANDS};
+use fx::{catalog, FxShared, FxState};
 use pulse_ctl::{Dev, VSINK, VSOURCE};
 use serde::Serialize;
 use std::sync::atomic::Ordering::Relaxed;
@@ -23,6 +25,7 @@ struct Session {
 
 struct AppState {
     shared: Arc<SharedState>,
+    fx: Arc<FxShared>,
     session: Mutex<Session>,
 }
 
@@ -54,6 +57,9 @@ struct Snapshot {
     running: bool,
     peak: f32,
     gain_reduction: f32,
+    fx: Vec<FxState>,
+    at_detected: f32,
+    at_target: f32,
     error: Option<String>,
 }
 
@@ -101,7 +107,13 @@ fn start(
             .ok_or("seleziona un ingresso")?
     };
 
-    match Engine::start(state.shared.clone(), src, out_sink, latency_ms.clamp(20, 1000)) {
+    match Engine::start(
+        state.shared.clone(),
+        state.fx.clone(),
+        src,
+        out_sink,
+        latency_ms.clamp(20, 1000),
+    ) {
         Ok(e) => {
             s.engine = Some(e);
             Ok(())
@@ -149,6 +161,35 @@ fn set_compressor(state: State<AppState>, settings: CompSettings) {
     state.shared.set_comp(settings);
 }
 
+// ----------------------------- effetti (fx) -----------------------------
+
+/// Catalogo degli effetti: l'interfaccia genera le schede leggendolo.
+#[tauri::command]
+fn fx_catalog() -> Vec<fx::EffectSpec> {
+    catalog().clone()
+}
+
+#[tauri::command]
+fn fx_set_enabled(state: State<AppState>, index: usize, on: bool) {
+    state.fx.set_enabled(index, on);
+}
+
+#[tauri::command]
+fn fx_set_priority(state: State<AppState>, index: usize, priority: u32) {
+    state.fx.set_priority(index, priority);
+}
+
+#[tauri::command]
+fn fx_set_param(state: State<AppState>, index: usize, param: usize, value: f32) {
+    state.fx.set_param(index, param, value);
+}
+
+/// Ripristina i parametri di un effetto ai default; restituisce i nuovi valori.
+#[tauri::command]
+fn fx_reset_params(state: State<AppState>, index: usize) -> Vec<f32> {
+    state.fx.reset_params(index)
+}
+
 #[tauri::command]
 fn snapshot(state: State<AppState>) -> Snapshot {
     let mut running = false;
@@ -174,6 +215,9 @@ fn snapshot(state: State<AppState>) -> Snapshot {
         running,
         peak: state.shared.take_peak(),
         gain_reduction: state.shared.take_gain_reduction(),
+        fx: state.fx.state(),
+        at_detected: state.fx.at_detected.get(),
+        at_target: state.fx.at_target.get(),
         error,
     }
 }
@@ -182,7 +226,7 @@ fn snapshot(state: State<AppState>) -> Snapshot {
 
 #[tauri::command]
 fn save_state(state: State<AppState>) -> Result<(), String> {
-    store::save_state(&state.shared)
+    store::save_state(&state.shared, &state.fx)
 }
 
 #[tauri::command]
@@ -197,10 +241,17 @@ fn list_presets() -> Vec<Preset> {
     store::list_presets()
 }
 
-/// Salva lo stato corrente (EQ + compressore) come preset.
+/// Salva lo stato corrente (EQ + compressore + effetti attivi) come preset.
 #[tauri::command]
 fn save_preset(state: State<AppState>, name: String) -> Result<Vec<Preset>, String> {
-    store::save_preset(&name, &state.shared.gains(), &state.shared.comp())?;
+    let fx = state.fx.export();
+    let has_fx = fx.values().any(|f| f.enabled);
+    store::save_preset(
+        &name,
+        &state.shared.gains(),
+        &state.shared.comp(),
+        if has_fx { Some(&fx) } else { None },
+    )?;
     Ok(store::list_presets())
 }
 
@@ -212,6 +263,7 @@ fn delete_preset(name: String) -> Result<Vec<Preset>, String> {
 
 fn main() {
     let shared = Arc::new(SharedState::new());
+    let fx = Arc::new(FxShared::new());
 
     // Ricarica l'ultimo stato salvato.
     if let Some(st) = store::load_state() {
@@ -221,11 +273,13 @@ fn main() {
         shared.set_volume(st.volume_db);
         shared.bypass.store(st.bypass, Relaxed);
         shared.set_comp(st.compressor);
+        fx.import(&st.fx);
     }
 
     tauri::Builder::default()
         .manage(AppState {
             shared,
+            fx,
             session: Mutex::new(Session::default()),
         })
         .invoke_handler(tauri::generate_handler![
@@ -237,6 +291,11 @@ fn main() {
             set_bypass,
             set_volume,
             set_compressor,
+            fx_catalog,
+            fx_set_enabled,
+            fx_set_priority,
+            fx_set_param,
+            fx_reset_params,
             snapshot,
             save_state,
             get_presets_dir,
@@ -247,7 +306,7 @@ fn main() {
         .on_window_event(|window, event| {
             if let tauri::WindowEvent::Destroyed = event {
                 let state = window.state::<AppState>();
-                let _ = store::save_state(&state.shared);
+                let _ = store::save_state(&state.shared, &state.fx);
                 let guard = state.session.lock();
                 if let Ok(mut s) = guard {
                     teardown(&mut s);

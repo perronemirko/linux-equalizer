@@ -3,6 +3,7 @@
 //!   state.json            ultimo stato, ricaricato all'avvio
 
 use crate::eq::{CompSettings, SharedState, N_BANDS};
+use crate::fx::{FxSaved, FxShared};
 use serde::{Deserialize, Serialize};
 use std::fs;
 use std::path::{Path, PathBuf};
@@ -13,6 +14,9 @@ pub struct Preset {
     pub gains: Vec<f32>,
     #[serde(default)]
     pub compressor: CompSettings,
+    /// Effetti (EQ escluso): salvati solo se almeno uno è attivo.
+    #[serde(default)]
+    pub fx: Option<std::collections::BTreeMap<String, FxSaved>>,
 }
 
 #[derive(Serialize, Deserialize)]
@@ -25,6 +29,8 @@ pub struct SavedState {
     pub bypass: bool,
     #[serde(default)]
     pub compressor: CompSettings,
+    #[serde(default)]
+    pub fx: std::collections::BTreeMap<String, FxSaved>,
 }
 
 pub fn config_dir() -> Result<PathBuf, String> {
@@ -83,12 +89,17 @@ pub fn list_presets() -> Vec<Preset> {
     out
 }
 
-pub fn save_preset(name: &str, gains: &[f32], comp: &CompSettings) -> Result<(), String> {
+pub fn save_preset(
+    name: &str,
+    gains: &[f32],
+    comp: &CompSettings,
+    fx: Option<&std::collections::BTreeMap<String, FxSaved>>,
+) -> Result<(), String> {
     let name: String = name.trim().chars().take(64).collect();
     let file = sanitize(&name)?;
     let dir = presets_dir()?;
     fs::create_dir_all(&dir).map_err(|e| format!("creazione {}: {e}", dir.display()))?;
-    let preset = Preset { name, gains: gains.to_vec(), compressor: *comp };
+    let preset = Preset { name, gains: gains.to_vec(), compressor: *comp, fx: fx.cloned() };
     let json = serde_json::to_string_pretty(&preset).map_err(|e| e.to_string())?;
     write_atomic(&dir.join(format!("{file}.json")), &json)
 }
@@ -108,7 +119,7 @@ pub fn load_state() -> Option<SavedState> {
     serde_json::from_str(&txt).ok()
 }
 
-pub fn save_state(shared: &SharedState) -> Result<(), String> {
+pub fn save_state(shared: &SharedState, fx: &FxShared) -> Result<(), String> {
     let dir = config_dir()?;
     fs::create_dir_all(&dir).map_err(|e| format!("creazione {}: {e}", dir.display()))?;
     let st = SavedState {
@@ -116,6 +127,7 @@ pub fn save_state(shared: &SharedState) -> Result<(), String> {
         volume_db: shared.volume_db(),
         bypass: shared.bypass.load(std::sync::atomic::Ordering::Relaxed),
         compressor: shared.comp(),
+        fx: fx.export(),
     };
     let json = serde_json::to_string_pretty(&st).map_err(|e| e.to_string())?;
     write_atomic(&dir.join("state.json"), &json)

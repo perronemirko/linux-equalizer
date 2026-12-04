@@ -101,6 +101,28 @@ input[type=range]:active::-webkit-slider-thumb { background: var(--accent); }
 .meter { width: 10px; background: var(--bg); border-radius: 5px; overflow: hidden; display: flex; align-items: flex-end; margin-bottom: 38px; }
 #meter-bar { width: 100%; height: 0%; background: linear-gradient(to top, var(--accent), #facc15 75%, var(--danger)); transition: height .06s linear; }
 
+/* ---------- effetti ---------- */
+.fx { display: flex; flex-direction: column; gap: 12px; }
+.fx-cards { display: grid; grid-template-columns: repeat(auto-fill, minmax(360px, 1fr)); gap: 14px; align-content: start; }
+.fx-card { background: var(--bg); border: 1px solid var(--border); border-radius: 10px; padding: 12px 14px; display: flex; flex-direction: column; gap: 10px; transition: border-color .15s, opacity .15s; }
+.fx-card.off { opacity: .55; }
+.fx-card.on { border-color: var(--accent); }
+.fx-head { display: flex; align-items: center; gap: 10px; }
+.fx-title { font-weight: 600; font-size: 14px; }
+.fx-desc { color: var(--muted); font-size: 11px; line-height: 1.35; user-select: text; margin-top: -4px; }
+.fx-prio { display: flex; align-items: center; gap: 6px; color: var(--muted); font-size: 12px; margin-left: auto; white-space: nowrap; }
+.fx-prio select { width: 58px; padding: 3px 6px; font-size: 12px; }
+.fx-params { display: flex; flex-direction: column; gap: 8px; }
+.fx-row { display: grid; grid-template-columns: 110px 1fr 74px; gap: 10px; align-items: center; }
+.fx-row .name { color: var(--muted); font-size: 12px; }
+.fx-row .val { text-align: right; font-variant-numeric: tabular-nums; font-size: 12px; color: var(--accent-2); white-space: nowrap; }
+.fx-row select { padding: 4px 8px; font-size: 12px; width: auto; }
+.fx-foot { display: flex; align-items: center; gap: 10px; margin-top: 2px; }
+.fx-reset { background: none; border: none; color: var(--muted); font-size: 11px; padding: 2px 4px; cursor: pointer; text-decoration: underline; }
+.fx-reset:hover:not(:disabled) { color: var(--accent-2); border-color: transparent; }
+.at-readout { display: flex; gap: 16px; font-size: 12px; color: var(--muted); font-variant-numeric: tabular-nums; }
+.at-readout b { color: var(--accent-2); font-weight: 600; }
+
 /* ---------- compressione ---------- */
 .comp { display: flex; gap: 32px; align-items: flex-start; }
 .comp-left { flex: 1; display: flex; flex-direction: column; gap: 18px; }

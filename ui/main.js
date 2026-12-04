@@ -352,6 +352,174 @@ function buildComp() {
   });
 }
 
+/* ======================= Effetti (FX) ======================= */
+let fxCatalog = [];
+const fxUI = {}; // id -> { card, enabled, prio, inputs:{key}, vals:{key} }
+const NOTE_NAMES = ["Do", "Do#", "Re", "Re#", "Mi", "Fa", "Fa#", "Sol", "Sol#", "La", "La#", "Si"];
+
+function midiName(m) {
+  if (!m || m <= 0) return "—";
+  const n = Math.round(m);
+  return NOTE_NAMES[n % 12] + (Math.floor(n / 12) - 1);
+}
+
+function fmtParam(ps, v) {
+  if (ps.choices && ps.choices.length) return ps.choices[Math.round(v)] ?? "";
+  const num = Number.isInteger(v) ? String(v) : v.toFixed(1);
+  return ps.unit ? `${num} ${ps.unit}` : num;
+}
+
+function pushFxParam(i, j, v) {
+  const spec = fxCatalog[i];
+  const ui = fxUI[spec.id];
+  if (ui) ui.vals[spec.params[j].key].textContent = fmtParam(spec.params[j], v);
+  invoke("fx_set_param", { index: i, param: j, value: v });
+  scheduleSave();
+}
+
+function buildFx(catalog, states) {
+  fxCatalog = catalog;
+  const host = $("fx-cards");
+  host.innerHTML = "";
+  for (const k of Object.keys(fxUI)) delete fxUI[k];
+
+  catalog.forEach((spec, i) => {
+    const st = states[i] || { enabled: false, priority: spec.default_priority, params: spec.params.map((p) => p.default) };
+    const card = document.createElement("div");
+    card.className = "fx-card" + (st.enabled ? " on" : "");
+
+    // Intestazione: checkbox + nome + priorità.
+    const head = document.createElement("div");
+    head.className = "fx-head";
+    const cb = document.createElement("input");
+    cb.type = "checkbox";
+    cb.checked = !!st.enabled;
+    cb.addEventListener("change", () => {
+      card.classList.toggle("on", cb.checked);
+      invoke("fx_set_enabled", { index: i, on: cb.checked });
+      scheduleSave();
+    });
+    const title = document.createElement("span");
+    title.className = "fx-title";
+    title.textContent = spec.name;
+    const prioWrap = document.createElement("label");
+    prioWrap.className = "fx-prio";
+    prioWrap.title = "Ordine di applicazione nella catena (1 = per primo)";
+    prioWrap.append("Priorità ");
+    const prio = document.createElement("select");
+    for (let p = 1; p <= catalog.length; p++) prio.add(new Option(String(p), String(p)));
+    prio.value = String(st.priority || spec.default_priority);
+    prio.addEventListener("change", () => {
+      invoke("fx_set_priority", { index: i, priority: parseInt(prio.value, 10) });
+      scheduleSave();
+    });
+    enableSelectWheel(prio);
+    prioWrap.appendChild(prio);
+    head.append(cb, title, prioWrap);
+
+    const desc = document.createElement("div");
+    desc.className = "fx-desc";
+    desc.textContent = spec.description;
+
+    // Parametri: slider o menu a tendina (dal catalogo).
+    const params = document.createElement("div");
+    params.className = "fx-params";
+    const ui = { card, enabled: cb, prio, inputs: {}, vals: {} };
+    spec.params.forEach((ps, j) => {
+      const row = document.createElement("div");
+      row.className = "fx-row";
+      const name = document.createElement("span");
+      name.className = "name";
+      name.textContent = ps.label;
+      let input;
+      if (ps.choices && ps.choices.length) {
+        input = document.createElement("select");
+        ps.choices.forEach((c, k) => input.add(new Option(c, String(k))));
+        input.value = String(Math.round(st.params[j] ?? 0));
+        input.addEventListener("change", () => pushFxParam(i, j, parseInt(input.value, 10)));
+        enableSelectWheel(input);
+      } else {
+        input = document.createElement("input");
+        input.type = "range";
+        input.min = ps.min; input.max = ps.max; input.step = ps.step;
+        input.value = st.params[j] ?? ps.default;
+        input.addEventListener("input", () => pushFxParam(i, j, parseFloat(input.value)));
+        input.addEventListener("dblclick", () => {
+          input.value = ps.default;
+          input.dispatchEvent(new Event("input"));
+        });
+        enableWheel(row, input);
+      }
+      const val = document.createElement("span");
+      val.className = "val";
+      val.textContent = fmtParam(ps, st.params[j] ?? ps.default);
+      ui.inputs[ps.key] = input;
+      ui.vals[ps.key] = val;
+      row.append(name, input, val);
+      params.appendChild(row);
+    });
+
+    // Readout dell'Auto-Tune: nota rilevata → nota di destinazione.
+    let atRow = null;
+    if (spec.id === "autotune") {
+      atRow = document.createElement("div");
+      atRow.className = "at-readout";
+      const d1 = document.createElement("b"); d1.id = "at-det"; d1.textContent = "—";
+      const d2 = document.createElement("b"); d2.id = "at-tgt"; d2.textContent = "—";
+      atRow.append("Nota rilevata: ", d1, "  →  Obiettivo: ", d2);
+    }
+
+    const foot = document.createElement("div");
+    foot.className = "fx-foot";
+    const resetBtn = document.createElement("button");
+    resetBtn.className = "fx-reset";
+    resetBtn.textContent = "Ripristina parametri";
+    resetBtn.addEventListener("click", async () => {
+      try {
+        const vals = await invoke("fx_reset_params", { index: i });
+        spec.params.forEach((ps, j) => {
+          ui.inputs[ps.key].value = String(vals[j]);
+          ui.vals[ps.key].textContent = fmtParam(ps, vals[j]);
+        });
+      } catch (_) {}
+      scheduleSave();
+    });
+    foot.appendChild(resetBtn);
+
+    const parts = [head, desc, params];
+    if (atRow) parts.push(atRow);
+    parts.push(foot);
+    card.append(...parts);
+    fxUI[spec.id] = ui;
+    host.appendChild(card);
+  });
+}
+
+/// Applica un set di effetti salvato in un preset (map id -> {enabled, priority, params}).
+function applyFx(map) {
+  if (!map) return;
+  fxCatalog.forEach((spec, i) => {
+    const s = map[spec.id];
+    const ui = fxUI[spec.id];
+    if (!s || !ui) return;
+    ui.enabled.checked = !!s.enabled;
+    ui.card.classList.toggle("on", !!s.enabled);
+    invoke("fx_set_enabled", { index: i, on: !!s.enabled });
+    if (s.priority > 0) {
+      ui.prio.value = String(s.priority);
+      invoke("fx_set_priority", { index: i, priority: s.priority });
+    }
+    spec.params.forEach((ps, j) => {
+      const v = s.params ? s.params[ps.key] : undefined;
+      if (v === undefined || !Number.isFinite(v)) return;
+      ui.inputs[ps.key].value = String(v);
+      ui.vals[ps.key].textContent = fmtParam(ps, v);
+      invoke("fx_set_param", { index: i, param: j, value: v });
+    });
+  });
+  scheduleSave();
+}
+
 /* ======================= Tab ======================= */
 function showTab(name) {
   document.querySelectorAll(".tab-btn").forEach((b) => b.classList.toggle("active", b.dataset.tab === name));
@@ -397,6 +565,7 @@ function updateDeleteButton() {
 function applyPreset(p) {
   applyGains(p.gains);
   if (p.compressor) applyComp(p.compressor);
+  if (p.fx) applyFx(p.fx);
 }
 
 async function savePreset() {
@@ -504,6 +673,12 @@ async function poll() {
     // Riduzione di guadagno: 0..24 dB
     $("gr-bar").style.width = `${clamp((s.gain_reduction / 24) * 100, 0, 100)}%`;
     $("gr-text").textContent = `−${s.gain_reduction.toFixed(1)} dB`;
+    // Auto-Tune: nota rilevata → nota di destinazione.
+    const det = $("at-det"), tgt = $("at-tgt");
+    if (det) {
+      det.textContent = midiName(s.at_detected);
+      tgt.textContent = s.at_target > 0 ? `${midiName(s.at_target)} (${(s.at_target - s.at_detected >= 0 ? "+" : "") + (s.at_target - s.at_detected).toFixed(1)} st)` : "—";
+    }
   } catch (_) {}
 }
 
@@ -512,6 +687,7 @@ window.addEventListener("DOMContentLoaded", async () => {
   try {
     const snap = await invoke("snapshot");
     buildBands(snap);
+    buildFx(await invoke("fx_catalog"), snap.fx); // schede generate dal catalogo backend
     buildComp();
     compState = { ...COMP_DEFAULT, ...snap.compressor };
     setCompUI();
