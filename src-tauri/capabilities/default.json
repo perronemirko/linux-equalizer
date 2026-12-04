@@ -1,0 +1,6 @@
+{
+  "identifier": "default",
+  "description": "Permessi base per la finestra principale",
+  "windows": ["main"],
+  "permissions": ["core:default"]
+}

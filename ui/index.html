@@ -1,0 +1,99 @@
+<!DOCTYPE html>
+<html lang="it">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>Linux Equalizer</title>
+  <link rel="stylesheet" href="style.css" />
+</head>
+<body>
+  <header>
+    <h1>Equalizer</h1>
+    <div class="volume" title="Volume master (rotella del mouse per regolare, doppio click = 0 dB)">
+      <span class="vol-label">Volume</span>
+      <input id="volume" type="range" min="-60" max="6" step="0.5" value="0" />
+      <span id="volume-val">0.0 dB</span>
+    </div>
+    <div class="status"><span id="led"></span><span id="status-text">Fermo</span></div>
+  </header>
+
+  <section class="panel devices">
+    <label class="grow">Uscita (cuffie / casse)
+      <select id="output"></select>
+    </label>
+    <label class="grow" id="source-label" hidden>Ingresso
+      <select id="input"></select>
+    </label>
+    <label>Buffer
+      <select id="latency">
+        <option value="40">40 ms</option>
+        <option value="80" selected>80 ms</option>
+        <option value="150">150 ms</option>
+        <option value="300">300 ms</option>
+      </select>
+    </label>
+    <button id="refresh" title="Aggiorna i dispositivi">↻</button>
+    <button id="toggle" class="primary">Avvia</button>
+  </section>
+
+  <section class="panel mode">
+    <label class="switch">
+      <input type="checkbox" id="system-mode" checked />
+      <span>Equalizza tutto l'audio del sistema</span>
+    </label>
+    <small>Crea la sink virtuale «Equalizer», la imposta come predefinita e invia il suono filtrato
+      all'uscita scelta; alla fine ripristina tutto. Con le cuffie Bluetooth lascia attivo: il loro
+      microfono non viene usato e restano in A2DP (stereo).</small>
+  </section>
+
+  <section class="panel presets-bar">
+    <label class="inline">Preset
+      <select id="preset-select"></select>
+    </label>
+    <button id="preset-delete" disabled title="Elimina il preset salvato selezionato">Elimina</button>
+    <span class="sep"></span>
+    <input id="preset-name" type="text" maxlength="64" placeholder="Nome nuovo preset…" spellcheck="false" />
+    <button id="preset-save">Salva</button>
+    <span class="sep"></span>
+    <label class="switch"><input type="checkbox" id="bypass" /><span>Bypass EQ + compressore</span></label>
+    <div class="preset-info"><span id="preset-msg"></span><small id="preset-dir"></small></div>
+  </section>
+
+  <nav class="tabs" role="tablist">
+    <button class="tab-btn active" data-tab="eq" role="tab">Equalizzatore</button>
+    <button class="tab-btn" data-tab="comp" role="tab">Compressione</button>
+  </nav>
+
+  <section id="tab-eq" class="panel tab-panel eq">
+    <div class="scale">
+      <span id="scale-max">+12</span><span>0</span><span id="scale-min">−12</span>
+    </div>
+    <div id="bands" class="bands"></div>
+    <div class="meter" title="Livello di picco in uscita"><div id="meter-bar"></div></div>
+  </section>
+
+  <section id="tab-comp" class="panel tab-panel comp" hidden>
+    <div class="comp-left">
+      <label class="switch big">
+        <input type="checkbox" id="comp-enabled" />
+        <span>Compressore attivo</span>
+      </label>
+      <div id="comp-params" class="comp-params"></div>
+      <div class="gr">
+        <span>Riduzione</span>
+        <div class="gr-track"><div id="gr-bar"></div></div>
+        <span id="gr-text">0.0 dB</span>
+      </div>
+      <small class="hint">Rotella del mouse sugli slider per regolare (Shift = passo ×5), doppio click per il valore predefinito.</small>
+    </div>
+    <div class="comp-right">
+      <canvas id="curve" width="300" height="300"></canvas>
+      <small class="hint">Ingresso (asse X) → uscita (asse Y), in dB</small>
+    </div>
+  </section>
+
+  <p id="error" class="error" hidden></p>
+
+  <script src="main.js"></script>
+</body>
+</html>
